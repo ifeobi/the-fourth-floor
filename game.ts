@@ -47,7 +47,7 @@ function start(resume){
  if(!resume){chosen=path=armed='';tapsMade=0;let endings=s.endings;s=fresh();s.endings=endings}
  if(!world)try{world=createWorld(canvas,(p,x,z,stats)=>{
  focus=p;px=x;pz=z;use.hidden=!p
- if(p)use.textContent='E  ·  '+p.label
+ if(p)use.textContent=(touch()?'Tap':locked()?'Click':'Click / E')+'  ·  '+p.label
  $('#where').textContent=s.stage===0?'01  /  Lobby':`04  /  ${x< -1.4?['Office','401','402','403','404'][Math.round((-z-2)/3)]||'Landing':'Gallery'}    02:17`
  $('#goal').textContent=goals[s.stage]+(storable?'':' · Session only')
  canvas.dataset.render=stats.calls+'/'+stats.triangles;canvas.dataset.position=x.toFixed(2)+','+z.toFixed(2)
@@ -76,7 +76,7 @@ function draw(){
  let inspect=(label,title,body)=>panel(label,title,body,'walk',true)
  if(M==='reset')return panel('New game','Start over?','This replaces the current investigation when you enter the lobby. Your discovered endings stay.'+row(b('new','Start again','danger')),'home')
  if(M==='settings')return panel('Preferences','Settings',`<p><label>Sound　<input type="range" min="0" max="1" step=".02" value="${options.vol}" id="vol"></label></p><p><label>Look speed　<input type="range" min=".3" max="2" step=".1" value="${options.sens}" id="sens"></label></p>`+row(b('quiet','Reduced scares · '+(options.quiet?'On':'Off')),b('low',options.low?'Graphics · Low':'Graphics · Standard'))+'<p>All dialogue is subtitled. Reduced scares removes abrupt images and loud stings. Final choices need two separate presses.</p><p class="muted">Themes of grief and a child’s death. No graphic violence. Progress saves in this browser.</p><details><summary>Credits</summary>Original story and artwork for 5 Game plan · The Fourth Floor. Rendered with Three.js, MIT licence included in this file. Edition 1.0.</details>','previous')
- if(M==='pause')return panel('02:17   /   paused','Take a breath',`<p>Walk with WASD or ↑ ↓. Turn with ← → or drag the view. Click empty space for mouse look. E or tap to interact. G to follow the journal, F for light, P for messages, J for the journal. Use Escape to go back. On touch, use the left stick and swipe to look.</p><p>${storable?'Progress saved on this device.':'Storage unavailable. Keep this tab open.'}</p>`+row(b('walk','Resume','primary'),b('settings','Settings'),b('home','Title screen')),'walk')
+ if(M==='pause')return panel('02:17   /   paused','Take a breath',`<p>Walk with WASD or ↑ ↓. Turn with ← → or drag. Click a nearby object to inspect it. Press M for continuous mouse look, aim with the dot and click. M or Escape releases the cursor. E also interacts. On mobile, move with the left stick, swipe the scene to look and tap objects or the action button. G follows the journal, F toggles the lamp, P opens messages and J opens the journal. Escape goes back.</p><p>${storable?'Progress saved on this device.':'Storage unavailable. Keep this tab open.'}</p>`+row(b('walk','Resume','primary'),b('settings','Settings'),b('home','Title screen')),'walk')
  if(M==='journal')return panel('Ren Nakamura   /   302','Evidence',`<strong>${goals[stage]}</strong>`+records.slice(0,stage+1).map(t=>`<p>◇　${t}</p>`).join('')+`<details><summary>Messages from Mum</summary>${phone()}</details>`+row(b('hint','Request hint'),b('previous','Return'))+'<p id="hint"></p>','previous')
  if(M==='car')return panel('12 August 2026   /   02:09','Aobane Heights',`<p>The wiper sticks halfway up the glass. A black ribbon hangs from Dad’s key. Three weeks since the funeral and I still expect him to come downstairs.</p><p>My phone vibrates against the dash.</p>`+row(b('phone','Read message · Mum','primary')),'home')
  if(M==='phone')return panel('Ren Nakamura · 33   /   messages','Mum',phone()+row(b(stage<0?'pass':'walk',stage<0?'Examine the envelope →':'Put away','primary')),stage<0?'car':'walk')
@@ -162,6 +162,7 @@ function action(a){
  if(!a)return
  tone(405,.063,.049)
  if(a==='walk'&&mode==='call'){path=armed='';tapsMade=0}
+ if(a==='mouse')return toggleMouse()
  if(a==='use')return interact()
  if(a==='hint'){let i=s.stage;hint=hints[i][Math.min(2,s.hints[i]++)];$('#hint').textContent=hint;$('#hint').scrollIntoView({block:'nearest'});return save()}
  if(a==='previous')return show(prev)
@@ -169,7 +170,7 @@ function action(a){
  if(a==='guide'){say(world.guide(s.stage)?'Following the journal. Move to stop.':'Stopped.',1700);return}
  if(a==='lamp'){light=!light;$('#tools button:nth-child(2)').classList.toggle('active',light);return}
  if(a==='quiet'||a==='low'){options[a]=!options[a];draw();save();return}
- if(a==='enter'){world.spawn(true);go(0,'walk');say('Walk forward · WASD or arrows. Drag to look. E to inspect.',6600);return}
+ if(a==='enter'){world.spawn(true);go(0,'walk');say(touch()?'Left stick to walk. Swipe to look. Tap an object to inspect.':'WASD to walk. Drag to look or press M. Click objects to inspect.',6600);return}
  if(a.startsWith('floor')){if(a!=='floor3')return say('The key is for 302.');show('ride');taps(2);taps(2,1);return}
  if(a==='arrive'){world.spawn();go(1,'walk');tone(93,3,.28,0,45);say('04  /  The building only has three floors.');return}
  if(a==='check')check()
@@ -246,6 +247,7 @@ window.addEventListener('keydown',e=>{
  let k=e.key.toLowerCase();keys[k]=true
  if(e.repeat)return
  if(k==='tab'||k==='j'){e.preventDefault();show('journal')}
+ if(k==='m')toggleMouse()
  if(k==='g')action('guide')
  if(k==='p')show('phone')
  if(k==='f')action('lamp')
@@ -254,21 +256,58 @@ window.addEventListener('keydown',e=>{
 window.onkeyup=e=>keys[e.key.toLowerCase()]=false
 window.onblur=()=>{resetInput();armed='';if(mode==='walk')show('pause');else if(mode==='call')draw();volume(0)}
 window.onfocus=()=>{if(mode!=='home')volume(options.vol)}
-canvas.onpointerdown=e=>{if(mode!=='walk')return;drag={x:e.clientX,y:e.clientY,len:0,id:e.pointerId};canvas.setPointerCapture(e.pointerId)}
+const touch=()=>matchMedia('(pointer:coarse)').matches
+const locked=()=>document.pointerLockElement===canvas
+function lockFailed(){say('Mouse look unavailable. Drag the scene to turn.')}
+function toggleMouse(){
+ if(mode!=='walk')return
+ if(locked())return document.exitPointerLock()
+ if(!canvas.requestPointerLock)return lockFailed()
+ try{canvas.requestPointerLock()?.catch(lockFailed)}catch{lockFailed()}
+}
+document.addEventListener('pointerlockerror',lockFailed)
+document.addEventListener('pointerlockchange',()=>{
+ drag=null
+ if(locked()&&mode!=='walk')return document.exitPointerLock()
+ $('#mouse').textContent=locked()?'M · Release':'Mouse look'
+ if(locked())say('Aim and click. M or Escape releases the cursor.',3200)
+})
+document.addEventListener('mousemove',e=>{
+ if(!locked()||mode!=='walk')return
+ turn+=e.movementX*options.sens*.0036
+ look+=e.movementY*options.sens*.0036
+})
+canvas.onpointerdown=e=>{
+ if(mode!=='walk'||e.button!==0||drag)return
+ drag={x:e.clientX,y:e.clientY,len:0,id:e.pointerId}
+ if(!locked())canvas.setPointerCapture(e.pointerId)
+}
 canvas.onpointermove=e=>{
- if(mode!=='walk'||(!document.pointerLockElement&&drag?.id!==e.pointerId))return
- let dx=document.pointerLockElement?e.movementX:e.clientX-drag.x,dy=document.pointerLockElement?e.movementY:e.clientY-drag.y
- if(drag){drag.x=e.clientX;drag.y=e.clientY;drag.len+=Math.abs(dx)+Math.abs(dy)}
- let scale=options.sens*(e.pointerType==='touch'?.006:.0036)
+ if(mode!=='walk'||locked())return
+ if(!drag){
+  if(e.pointerType==='mouse')canvas.style.cursor=world.pick(e.clientX,e.clientY)?'pointer':'grab'
+  return
+ }
+ if(drag.id!==e.pointerId)return
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+ drag.x=e.clientX;drag.y=e.clientY;drag.len+=Math.hypot(dx,dy)
+ if(drag.len<6)return
+ const scale=options.sens*(e.pointerType==='touch'?.006:.0036)
  turn+=dx*scale;look+=dy*scale
 }
-canvas.onpointercancel=()=>drag=null
-canvas.onpointerup=e=>{if(drag?.id!==e.pointerId)return;let click=drag.len<6;drag=null
- if(click&&focus)interact();else if(click&&e.pointerType==='mouse'&&!document.pointerLockElement)canvas.requestPointerLock?.()?.catch(()=>{})}
+canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(drag?.id===e.pointerId)drag=null}
+canvas.onpointerup=e=>{
+ if(drag?.id!==e.pointerId)return
+ const click=drag.len<6
+ drag=null
+ if(!click||mode!=='walk')return
+ const object=locked()?world.pick(innerWidth/2,innerHeight/2):world.pick(e.clientX,e.clientY)
+ if(object){focus=object;interact()}
+}
 const pad=$('#pad')
-pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);pad.onpointermove(e)}
+pad.onpointerdown=e=>{if(mode!=='walk')return;pad.setPointerCapture(e.pointerId);pad.onpointermove(e)}
 pad.onpointermove=e=>{if(!pad.hasPointerCapture(e.pointerId))return
- let rect=pad.getBoundingClientRect(),a=e.clientX-rect.x-56,b=e.clientY-rect.y-56,d=Math.max(36,Math.hypot(a,b));stick=[a/d,b/d];$('#pad i').style.transform=`translate(${36*a/d}px,${36*b/d}px)`}
+ let rect=pad.getBoundingClientRect(),a=e.clientX-rect.x-rect.width/2,b=e.clientY-rect.y-rect.height/2,d=Math.max(36,Math.hypot(a,b));stick=[a/d,b/d];$('#pad i').style.transform=`translate(${36*a/d}px,${36*b/d}px)`}
 pad.onlostpointercapture=()=>{stick=[0,0];$('#pad i').style.transform=''}
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;show('pause');say('Graphics interrupted. Refresh if the picture does not return.')})
 canvas.addEventListener('webglcontextrestored',()=>lost=false)

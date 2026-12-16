@@ -55,7 +55,55 @@ function sign(x,y,z,w,h,txt,angle=0,bg='#14262a',fg='#f5dfaf'){
 function strip(x,y,z,w,h,d,color){
  const o=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({color}));o.position.set(x,y,z);scene.add(o);return o}
 const side=Math.PI/2
-function point(id,x,z,label){targets.push({id,x,z,label})}
+// Match interactive surfaces independently of the broad keyboard proximity prompt.
+function point(id,x,z,label){
+ const bounds:T.Box3[]=[]
+ function box(a,b,c,w,h,d){
+  bounds.push(new T.Box3().setFromCenterAndSize(new T.Vector3(a,b,c),new T.Vector3(w,h,d)))
+ }
+ if(id==='lobby'){
+  box(0,1.4,3.17,2.47,2.8,.12)
+  box(1.43,1.18,3.26,.41,.62,.12)
+  box(2.48,1.62,3.18,1.54,.74,.1)
+ }else if(id==='lift')box(0,1.32,.87,2.08,2.65,.14)
+ else if(id==='stairs')box(0,1.4,z,2.95,2.8,.17)
+ else if(id==='plan')box(-1.31,1.6,.32,.1,.54,.81)
+ else if(id.startsWith('door')){
+  box(-1.43,1.14,z,.16,2.28,1.16)
+  box(-1.26,1.42,z+.96,.15,.67,.54)
+ }else{
+  if(id==='table')box(-3.76,.34,z,1.41,.68,1.41)
+  else box(x-.45,.46,z,1.06,.92,2.15)
+  if(id==='prints')box(-3.78,1.49,z,.22,.72,2.23)
+  else if(id==='clock')box(-5.71,1.52,z,.26,1.26,1.06)
+  else box(-5.42,1.26,z,.71,.98,1.25)
+ }
+ targets.push({id,x,z,label,bounds})
+}
+const ray=new T.Raycaster(),hit=new T.Vector3(),uv=new T.Vector2()
+function pick(clientX,clientY){
+ if(tour.length)return null
+ const rect=canvas.getBoundingClientRect()
+ uv.set((clientX-rect.left)*2/rect.width-1,1-(clientY-rect.top)*2/rect.height)
+ ray.setFromCamera(uv,cam)
+ let nearest=null,best=Infinity
+ for(const p of targets){
+  if(!reachable(p))continue
+  for(const box of p.bounds){
+   if(!ray.ray.intersectBox(box,hit))continue
+   const distance=cam.position.distanceToSquared(hit)
+   if(distance<best){best=distance;nearest=p}
+  }
+ }
+ return nearest
+}
+function reachable(p){
+ if((p.id==='lobby')!==lobby)return false
+ if(p.id.startsWith('door')&&!doors[p.id.slice(4)].visible)return false
+ if(rooms.includes(p.id)?x> -1.38||Math.abs(z-p.z)>1.5:x< -1.8)return false
+ return Math.hypot(p.x-x,p.z-z)<(p.id==='clock'?2.4:2.05)
+}
+
 function umbrella(x,z,y=0){
  cyl(x,y+.62,z,.015,1.24,brass);cyl(x,y+.53,z,.046,.99,red,.218)
  for(let j=0;j<9;j++){let t=j*.698;let rod=new T.CylinderGeometry(.006,.006,1.02,6);rod.rotateZ(-.17);geo(rod,x+.135*Math.cos(t),y+.53,z-.135*Math.sin(t),0x692126,t)}
@@ -210,10 +258,7 @@ function frame(dt,f,s,turn,look,light,low){
  cam.position.set(x,1.59,z);cam.rotation.set(pitch,yaw,0,'YXZ');torch.value=light?1:0
  let best=0;focus=null
  for(let p of targets){
- if((p.id==='lobby')!==lobby)continue
- if(p.id.startsWith('door')&&!doors[p.id.slice(4)].visible)continue
- if(rooms.includes(p.id)&&x> -1.38)continue
- if(!rooms.includes(p.id)&&x< -1.8)continue
+ if(!reachable(p))continue
  let dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz),dot=(-dx*Math.sin(yaw)-dz*Math.cos(yaw))/(d||1)
  let score=dot-.12*d
  if(d<(p.id==='clock'?2.4:2.05)&&dot>.52&&score>best){focus=p;best=score}
@@ -222,7 +267,7 @@ function frame(dt,f,s,turn,look,light,low){
  if(canvas.width!==Math.floor(w*scale)||canvas.height!==Math.floor(h*scale)){r.setSize(w*scale,h*scale,false);cam.aspect=w/h;cam.fov=w/h<1?82:68;cam.updateProjectionMatrix()}
  r.render(scene,cam);info(tour.length?null:focus,x,z,r.info.render)
 }
-return {frame,spawn,sync,guide,cancel:()=>tour=[]}
+return {pick,frame,spawn,sync,guide,cancel:()=>tour=[]}
 }
 
 
