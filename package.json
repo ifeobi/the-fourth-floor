@@ -1,0 +1,2 @@
+{"name":"the-fourth-floor","private":true,"version":"1.0.0","scripts":{"build":"node build.cjs","test":"node test.cjs"},"dependencies":{"three":"0.184.0"},"devDependencies":{"esbuild":"0.27.7"}}
+
